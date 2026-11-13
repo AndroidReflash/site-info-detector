@@ -1,0 +1,31 @@
+[package]
+name = "collector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "collector"
+path = "src/lib.rs"
+
+[[bin]]
+name = "collector"
+path = "src/main.rs"
+
+[dependencies]
+log = "0.4"
+capture = { path = "../capture" }
+detector-common = { path = "../common" }
+detector-constants = { path = "../constants" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+brotli = "6"
+zstd = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs"] }
+quinn = "0.11"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pemfile = "2"
+hpack = "0.3"
+libc = "0.2"

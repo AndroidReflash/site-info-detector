@@ -1,0 +1,30 @@
+[package]
+name = "capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "capture"
+path = "src/lib.rs"
+
+[[bin]]
+name = "capture"
+path = "src/main.rs"
+
+[dependencies]
+log = "0.4"
+detector-common = { path = "../common" }
+detector-constants = { path = "../constants" }
+quinn = "0.11"
+rcgen = { version = "0.13", features = ["x509-parser"] }
+webpki-roots = "0.26"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pemfile = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "net"] }
+anyhow = "1"
+bytes = "1"
+tokio-rustls = "0.26"
+libc = "0.2"
+hpack = "0.3"
+rand = "0.8"

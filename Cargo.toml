@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/constants",
+    "crates/common",
+    "crates/relay-core",
+    "crates/capture",
+    "crates/collector",
+    "crates/storage",
+    "crates/android-bridge",
+    "apps/desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]

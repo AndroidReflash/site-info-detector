@@ -1,0 +1,28 @@
+[package]
+name = "android-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.7"
+detector-common = { path = "../common" }
+detector-constants = { path = "../constants" }
+relay-core = { path = "../relay-core" }
+capture = { path = "../capture" }
+collector = { path = "../collector" }
+storage = { path = "../storage" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+uniffi = { version = "0.28", features = ["cli"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "http1"] }
+tower = { version = "0.5", features = ["util"] }
+libc = "0.2"

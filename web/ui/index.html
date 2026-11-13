@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Detector Storage</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:16px;color:#111;background:#fff}
+h2{margin:0 0 10px 0}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:end}
+label{font-size:12px;color:#444;display:flex;flex-direction:column;gap:2px}
+input{padding:6px 8px;border:1px solid #bbb;border-radius:4px;font-size:14px}
+button{padding:6px 10px;border:1px solid #888;background:#f4f4f4;border-radius:4px;cursor:pointer;font-size:14px}
+.live-label{flex-direction:row;align-items:center;gap:8px}
+.controls .actions{display:flex;gap:8px;align-items:center;align-self:flex-end;flex-wrap:wrap}
+.live-label input{width:auto;padding:0;margin:0}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:760px}
+th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}
+tr.row{cursor:pointer}
+tr.row:hover{background:#f7faff}
+tr.detail td{background:#fafafa}
+pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px;max-height:60vh;overflow:auto;background:#fff;border:1px solid #e0e0e0;padding:8px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.small{color:#666;font-size:12px}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cards{display:none}
+.card{border:1px solid #ddd;border-radius:8px;padding:12px;margin-bottom:10px;background:#fff}
+.card-head{font-weight:600;font-size:15px;margin-bottom:4px;word-break:break-word}
+.card-meta{display:flex;gap:8px;flex-wrap:wrap;color:#444;font-size:13px;margin-bottom:4px}
+.card-line{font-size:13px;margin:2px 0;word-break:break-word}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;background:#eee;font-size:12px}
+.card-detail{margin-top:10px;border-top:1px solid #eee;padding-top:8px}
+.toggle-filters{display:none}
+.status-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.status-bar h2{margin:0}
+.status-bar .live-label{margin-left:10px}
+.select-controls{display:none;gap:8px;align-items:center;flex-wrap:wrap}
+.select-controls.visible{display:inline-flex}
+.sel-col{width:36px;text-align:center}
+@media (max-width: 800px){
+  body{margin:10px}
+  .table-wrap{display:none}
+  .cards{display:block}
+  .toggle-filters{display:inline-block}
+  .controls.collapsed{display:none}
+  .controls{flex-direction:column;align-items:stretch;gap:10px}
+  .controls label{font-size:13px}
+  .controls input:not([type="checkbox"]),.controls button{width:100%;font-size:16px;padding:10px 12px}
+  .controls .live-label{flex-direction:row;align-items:center}
+  .controls .actions{align-self:stretch}
+  .controls .live-label input{width:20px;height:20px;flex:0 0 auto}
+  .toolbar{display:flex;gap:8px;margin-bottom:10px}
+  .toolbar button{flex:1}
+  .status-bar{flex-direction:column;align-items:flex-start}
+  .select-controls.visible{display:flex;flex-wrap:wrap}
+  pre{font-size:12px;max-height:50vh}
+  .card{padding:14px}
+  .card-head{font-size:16px}
+  .card-select{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .card-select input{width:20px;height:20px}
+}
+</style>
+</head>
+<body>
+<div class="status-bar">
+  <h2 id="title">Saved logs - 0 records</h2>
+  <label class="live-label"><input type="checkbox" id="live" checked> Live (SSE)</label>
+</div>
+<div class="toolbar">
+  <button id="toggleFilters" class="toggle-filters" type="button">Фильтры</button>
+</div>
+<div class="controls" id="controls">
+  <label>ts_from (UTC)<input id="ts_from" placeholder="2026-11-19T00:00:00"></label>
+  <label>ts_to (UTC)<input id="ts_to" placeholder="2026-11-19T23:59:59"></label>
+  <label>src<input id="src"></label>
+  <label>dst<input id="dst"></label>
+  <label>host<input id="host"></label>
+  <label>protocol<input id="protocol"></label>
+  <label>q<input id="q" placeholder="search"></label>
+  <div class="actions">
+    <button id="refresh" type="button">Refresh</button>
+    <button id="export" type="button">Export JSON</button>
+    <button id="deleteBtn" type="button">удалить</button>
+    <span id="selectControls" class="select-controls">
+      <button id="cancelSelect" type="button">Отмена</button>
+      <button id="selectAll" type="button">выбрать всё</button>
+      <button id="downloadBtn" type="button">скачать</button>
+      <label class="live-label" id="unifiedLabel"><input type="checkbox" id="unified"> единым файлом</label>
+    </span>
+  </div>
+</div>
+<div class="status-bar">
+  <span class="small" id="status"></span>
+</div>
+<div class="table-wrap">
+  <table>
+    <thead><tr id="thead-row"><th class="sel-col" id="sel-th" style="display:none"></th><th>time</th><th>src</th><th>dst</th><th>host</th><th>protocol</th><th>site/kind</th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+<div class="cards" id="cards"></div>
+<script>
+let items=[]; let es=null; let openId=null;
+let selectMode=false; let selectAction='export'; let selected=new Set(); let unified=false; let lastIndex=null;
+function esc(s){return (s??'').toString().replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]))}
+function params(){
+  const p=new URLSearchParams();
+  for(const k of ['ts_from','ts_to','src','dst','host','protocol','q']){
+    const v=document.getElementById(k).value.trim(); if(v) p.set(k,v);
+  }
+  p.set('limit','200'); return p;
+}
+function isMobile(){ return window.matchMedia('(max-width: 800px)').matches; }
+function initMobileUi(){
+  if(isMobile()){
+    const c=document.getElementById('controls');
+    if(!c.dataset.init){ c.classList.add('collapsed'); c.dataset.init='1'; }
+  }
+}
+document.getElementById('toggleFilters').onclick=()=>{
+  document.getElementById('controls').classList.toggle('collapsed');
+};
+function setStatus(s){ document.getElementById('status').textContent=s; }
+function setTotalCount(n){ document.getElementById('title').textContent='Saved logs - '+n+' records'; }
+function updateSelectUi(){
+  document.getElementById('selectControls').classList.toggle('visible', selectMode);
+  document.getElementById('sel-th').style.display = selectMode ? '' : 'none';
+  document.getElementById('export').style.display = selectMode ? 'none' : '';
+  document.getElementById('refresh').style.display = selectMode ? 'none' : '';
+  document.getElementById('deleteBtn').style.display = selectMode ? 'none' : '';
+  document.getElementById('downloadBtn').textContent = selectAction==='delete' ? 'удалить' : 'скачать';
+  document.getElementById('unifiedLabel').style.display = selectAction==='delete' ? 'none' : '';
+  document.getElementById('unified').checked = unified;
+}
+function enterSelectMode(action){
+  if(!selectMode){ selected.clear(); lastIndex=null; unified=document.getElementById('unified').checked; }
+  selectMode=true; selectAction=action||'export';
+  updateSelectUi(); render();
+}
+function exitSelectMode(){
+  selectMode=false; selected.clear(); lastIndex=null; updateSelectUi(); render();
+}
+function downloadBlob(blob, filename){
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+}
+function downloadUnifiedRecords(recs){
+  const blob=new Blob([JSON.stringify(recs,null,2)], {type:'application/json'});
+  downloadBlob(blob, 'records.json');
+}
+async function downloadSelected(){
+  const recs = items.filter(x=>selected.has(x.record_id));
+  if(!recs.length) return;
+  if(document.getElementById('unified').checked){
+    downloadUnifiedRecords(recs);
+    return;
+  }
+  try{
+    const r=await fetch('/api/records/zip',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ids:recs.map(x=>x.record_id)})});
+    if(!r.ok){ setStatus('download failed: '+r.status); return; }
+    const blob=await r.blob();
+    downloadBlob(blob, 'records.zip');
+  }catch(e){ setStatus('download failed: '+e); }
+}
+async function deleteSelected(){
+  const ids=[...selected];
+  if(!ids.length) return;
+  if(!confirm('Удалить '+ids.length+' записей?')) return;
+  try{
+    const r=await fetch('/api/records',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({ids})});
+    if(!r.ok){ setStatus('delete failed: '+r.status); return; }
+    items = items.filter(x=>!selected.has(x.record_id));
+    selected.clear(); lastIndex=null; openId=null;
+    render();
+  }catch(e){ setStatus('delete failed: '+e); }
+}
+function toggleSelection(id, index, shift){
+  if(!selectMode) return;
+  if(shift && lastIndex!=null){
+    const a=Math.min(lastIndex,index), b=Math.max(lastIndex,index);
+    for(let i=a;i<=b;i++){
+      selected.add(items[i].record_id);
+    }
+    lastIndex=index;
+  } else {
+    if(selected.has(id)) selected.delete(id); else selected.add(id);
+    lastIndex=index;
+  }
+  render();
+}
+function selectAllFiltered(){
+  const all = items.length>0 && items.every(it=>selected.has(it.record_id));
+  if(all) selected.clear();
+  else for(const it of items){ selected.add(it.record_id); }
+  lastIndex=null; render();
+}
+async function load(){
+  const r=await fetch('/api/records?'+params().toString());
+  const j=await r.json(); items=j.items||[]; openId=null;
+  selected.clear(); lastIndex=null;
+  render(); setStatus('');
+}
+function hostOf(it){ return it.request?.host || it.sni || it.site || ''; }
+function render(){
+  renderTable();
+  renderCards();
+}
+function renderTable(){
+  const tb=document.getElementById('tbody'); if(!tb) return;
+  tb.innerHTML='';
+  for(let i=0;i<items.length;i++){
+    const it=items[i];
+    const tr=document.createElement('tr'); tr.className='row'; tr.dataset.id=it.record_id;
+    const selCell = selectMode ? `<td class="sel-col"><input type="checkbox" data-sel="1" ${selected.has(it.record_id)?'checked':''}></td>` : '';
+    tr.innerHTML = selCell + `<td class="mono">${esc(it.time||it.ts)}</td><td class="mono">${esc(it.src)}</td><td class="mono">${esc(it.dst)}</td><td>${esc(hostOf(it))}</td><td>${esc(it.protocol)}</td><td>${esc(it.site||'')} / ${esc(it.kind||'')}</td>`;
+    tr.onclick=(e)=>{
+      if(e.target && e.target.closest && e.target.closest('a,details,summary,pre,button')) return;
+      if(selectMode){
+        if(e.target && e.target.matches('input[type="checkbox"]')) return;
+        toggleSelection(it.record_id, i, e.shiftKey);
+        return;
+      }
+      toggle(it.record_id);
+    };
+    if(selectMode){
+      const cb=tr.querySelector('input[data-sel]');
+      if(cb){ cb.onclick=(e)=>{ e.stopPropagation(); toggleSelection(it.record_id, i, e.shiftKey); }; }
+    }
+    tb.appendChild(tr);
+    if(openId===it.record_id){
+      const dr=document.createElement('tr'); dr.className='detail';
+      const td=document.createElement('td'); td.colSpan=selectMode?7:6; td.id='detail-'+it.record_id; td.innerHTML='<div class="small">loading...</div>';
+      dr.appendChild(td); tb.appendChild(dr);
+      loadDetail(it.record_id,'detail-'+it.record_id);
+    }
+  }
+}
+function attachLongPress(el, onLong){
+  let timer=null, fired=false, startX=0, startY=0;
+  const clear=()=>{ if(timer){clearTimeout(timer); timer=null;} };
+  el.addEventListener('touchstart',(e)=>{
+    fired=false;
+    if(e.touches && e.touches[0]){ startX=e.touches[0].clientX; startY=e.touches[0].clientY; }
+    clear();
+    timer=setTimeout(()=>{ fired=true; onLong(e); }, 500);
+  }, {passive:true});
+  el.addEventListener('touchend',()=>{ if(fired){ el.dataset.lp='1'; setTimeout(()=>{el.dataset.lp='0';},0); } clear(); }, {passive:true});
+  el.addEventListener('touchmove',(e)=>{
+    if(e.touches && e.touches[0]){
+      const dx=Math.abs(e.touches[0].clientX-startX), dy=Math.abs(e.touches[0].clientY-startY);
+      if(dx>10||dy>10) clear();
+    }
+  }, {passive:true});
+  el.addEventListener('touchcancel',clear, {passive:true});
+  el.addEventListener('click',(e)=>{ if(el.dataset.lp==='1'){ e.preventDefault(); e.stopPropagation(); } }, true);
+}
+function renderCards(){
+  const root=document.getElementById('cards'); if(!root) return;
+  root.innerHTML='';
+  for(let i=0;i<items.length;i++){
+    const it=items[i];
+    const card=document.createElement('div'); card.className='card'; card.dataset.index=i;
+    const sel = selectMode ? `<div class="card-select"><input type="checkbox" data-sel="1" ${selected.has(it.record_id)?'checked':''}><span class="small">выбрать</span></div>` : '';
+    const head=`<div class="card-head">${esc(hostOf(it)||it.site||'(no host)')}</div>`;
+    const meta=`<div class="card-meta"><span class="badge">${esc(it.protocol||'')}</span><span class="badge">${esc(it.kind||'')}</span></div>`;
+    const l1=`<div class="card-line mono">${esc(it.time||it.ts||'')}</div>`;
+    const l2=`<div class="card-line mono">${esc(it.src||'')} → ${esc(it.dst||'')}</div>`;
+    const l3=`<div class="card-line">${esc(it.site||'')}</div>`;
+    const detail=(openId===it.record_id)?`<div class="card-detail" id="card-detail-${esc(it.record_id)}"><div class="small">loading...</div></div>`:'';
+    card.innerHTML=sel+head+meta+l1+l2+l3+detail;
+    if(selectMode){
+      const cb=card.querySelector('input[data-sel]');
+      if(cb){ cb.onclick=(e)=>{ e.stopPropagation(); toggleSelection(it.record_id, i, false); }; }
+    }
+    attachLongPress(card, ()=>{
+      if(!selectMode){ enterSelectMode(); }
+      toggleSelection(it.record_id, i, false);
+    });
+    card.onclick=(e)=>{
+      if(card.dataset.lp==='1') return;
+      if(e.target.closest('a,details,summary,pre,button,input')) return;
+      if(selectMode){ toggleSelection(it.record_id, i, false); return; }
+      toggle(it.record_id);
+    };
+    root.appendChild(card);
+    if(openId===it.record_id){
+      loadDetail(it.record_id,'card-detail-'+it.record_id);
+    }
+  }
+}
+async function toggle(id){ openId = (openId===id)?null:id; render(); }
+async function loadDetail(id, cellId){
+  const cell=document.getElementById(cellId); if(!cell) return;
+  try{
+    const [rRec,rLet]=await Promise.all([fetch('/api/records/'+encodeURIComponent(id)), fetch('/api/records/'+encodeURIComponent(id)+'/letter')]);
+    const rec=await rRec.json(); const letter=await rLet.text();
+    const rawUrl='/api/records/'+encodeURIComponent(id)+'/raw';
+    cell.innerHTML=`<div style="margin-bottom:6px"><a href="${rawUrl}" target="_blank">raw</a></div><details open><summary>Письмо</summary><pre>${esc(letter)}</pre></details><details><summary>Record JSON</summary><pre>${esc(JSON.stringify(rec,null,2))}</pre></details>`;
+  }catch(e){ cell.textContent='error: '+e; }
+}
+function startSSE(){
+  stopSSE(); if(!document.getElementById('live').checked) return;
+  es=new EventSource('/api/events?backfill=50');
+  es.addEventListener('record', async (ev)=>{
+    try{
+      const s=JSON.parse(ev.data);
+      const r=await fetch('/api/records/'+encodeURIComponent(s.id));
+      if(!r.ok) return; const rec=await r.json();
+      if(!items.find(x=>x.record_id===rec.record_id)){
+        items.unshift(rec);
+        if(items.length>500) items.length=500;
+        render();
+      }
+    }catch(e){}
+  });
+  es.addEventListener('count', (ev)=>{
+    try{ setTotalCount(JSON.parse(ev.data).total); }catch(e){}
+  });
+  es.onerror=()=>setStatus('SSE disconnected (will retry)');
+}
+function stopSSE(){ if(es){ es.close(); es=null; } }
+window.addEventListener('resize', ()=>{ initMobileUi(); render(); });
+document.getElementById('refresh').onclick=load;
+document.getElementById('export').onclick=()=>{ if(selectMode) exitSelectMode(); else enterSelectMode('export'); };
+document.getElementById('selectAll').onclick=selectAllFiltered;
+document.getElementById('downloadBtn').onclick=()=>{ if(selectAction==='delete') deleteSelected(); else downloadSelected(); };
+document.getElementById('deleteBtn').onclick=()=>{ enterSelectMode('delete'); };
+document.getElementById('cancelSelect').onclick=exitSelectMode;
+document.getElementById('unified').onchange=(e)=>{ unified=e.target.checked; };
+document.getElementById('live').onchange=()=>{ if(document.getElementById('live').checked) startSSE(); else stopSSE(); };
+initMobileUi();
+updateSelectUi();
+load(); startSSE();
+</script>
+</body>
+</html>
